@@ -12,6 +12,11 @@ class Settings(BaseModel):
     tool_timeout_s: int = 120
     max_files_scanned: int = 20_000
     max_file_bytes: int = 1_000_000
+    # Zip-bomb limits, checked from the APK's file list before anything is unpacked
+    max_apk_entries: int = 50_000
+    max_unpacked_bytes: int = 1024 * 1024 * 1024  # 1 GB
+    max_compression_ratio: int = 100
+    ratio_check_min_bytes: int = 1024 * 1024  # small files may compress extremely well
     apktool_bin: str = os.getenv("APKTOOL_BIN", "apktool")
     jadx_bin: str = os.getenv("JADX_BIN", "jadx")
     anthropic_model: str | None = os.getenv("ANTHROPIC_MODEL")
