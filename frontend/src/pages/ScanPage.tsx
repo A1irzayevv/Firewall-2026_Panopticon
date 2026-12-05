@@ -3,13 +3,9 @@ import { api } from "../api/client";
 import type { ScanResult, ScanStatus } from "../api/types";
 import { ProgressPage } from "./ProgressPage";
 import { ReportPage } from "./ReportPage";
-import type { Filter } from "./ReportPage";
 
 /** Polls the scan every second until it finishes, then shows the report. */
-export function ScanPage({ scanId, onReport, filter, setFilter, categoryFilter, setCategoryFilter }: {
-  scanId: string; onReport: (r: ScanResult | null) => void; filter: Filter; setFilter: (filter: Filter) => void;
-  categoryFilter: string | null; setCategoryFilter: (category: string | null) => void;
-}) {
+export function ScanPage({ scanId, onReport }: { scanId: string; onReport: (r: ScanResult | null) => void }) {
   const [scan, setScan] = useState<ScanStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,6 +38,6 @@ export function ScanPage({ scanId, onReport, filter, setFilter, categoryFilter, 
     onReport(result);
   }, [result, onReport]);
 
-  if (scan?.status === "done" && scan.result) return <ReportPage scanId={scanId} result={scan.result} filter={filter} setFilter={setFilter} categoryFilter={categoryFilter} setCategoryFilter={setCategoryFilter} />;
+  if (scan?.status === "done" && scan.result) return <ReportPage scanId={scanId} result={scan.result} />;
   return <ProgressPage scan={scan} error={error} />;
 }

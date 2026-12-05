@@ -7,7 +7,6 @@ import { ExportPage } from "./pages/ExportPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ScanPage } from "./pages/ScanPage";
 import { UploadPage } from "./pages/UploadPage";
-import type { Filter } from "./pages/ReportPage";
 
 /** Tiny hash router: "#/" home, "#/history", "#/export[/<id>]", "#/scan/<id>". */
 function useHashRoute(): string {
@@ -38,8 +37,6 @@ export default function App() {
   const [report, setReport] = useState<ScanResult | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [severityFilter, setSeverityFilter] = useState<Filter>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
 
   const refreshRecent = useCallback(() => {
     api.listScans(30).then(setRecent).catch(() => undefined);
@@ -64,7 +61,6 @@ export default function App() {
 
   const sidebar = (
     <Sidebar route={route} activeScanId={scanId} exportScanId={exportMatch?.[1] ?? lastScanId} report={report} recent={recent} online={online}
-      filter={severityFilter} categoryFilter={categoryFilter} onFilterChange={setCategoryFilter}
       onNavigate={() => setMenuOpen(false)} />
   );
 
@@ -101,8 +97,7 @@ export default function App() {
 
       <main className="mx-auto max-w-[1040px] px-4 pb-24 sm:px-8">
         {route === "scan" && scanId ? (
-          <ScanPage key={scanId} scanId={scanId} onReport={onReport} filter={severityFilter} setFilter={setSeverityFilter}
-            categoryFilter={categoryFilter} setCategoryFilter={setCategoryFilter} />
+          <ScanPage key={scanId} scanId={scanId} onReport={onReport} />
         ) : route === "export" ? (
           <ExportPage scanId={exportMatch?.[1] ?? lastScanId} scans={recent} />
         ) : route === "history" ? (

@@ -4,7 +4,6 @@ import { GradeBadge } from "./GradeBadge";
 import { CategoryIcon, ClockIcon, ExportIcon, GaugeIcon, InfoIcon, LogoMark, PlusIcon } from "./Icons";
 import { CATEGORY_NAME, categoryOf } from "./labels";
 import { timeAgo } from "./time";
-import type { Filter } from "../pages/ReportPage";
 
 export interface SidebarProps {
   route: string;
@@ -14,9 +13,6 @@ export interface SidebarProps {
   recent: ScanSummary[];
   online: boolean | null;
   onNavigate?: () => void;
-  filter: Filter;
-  categoryFilter: string | null;
-  onFilterChange: (category: string | null) => void;
 }
 
 export const scrollToSection = (id: string) =>
@@ -51,7 +47,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function Sidebar({ route, activeScanId, exportScanId, report, recent, online, onNavigate, filter, categoryFilter, onFilterChange }: SidebarProps) {
+export function Sidebar({ route, activeScanId, exportScanId, report, recent, online, onNavigate }: SidebarProps) {
   const categories = report
     ? report.scores.filter((s) => report.findings.some((f) => categoryOf(f.masvs) === s.category))
     : [];
@@ -80,12 +76,8 @@ export function Sidebar({ route, activeScanId, exportScanId, report, recent, onl
           <Group title="This report">
             <Item onClick={jump("overview")} icon={<GaugeIcon />} trailing={report.grade}>Overview</Item>
             {categories.map((s) => (
-              <Item key={s.category} active={categoryFilter === s.category} onClick={() => {
-                onFilterChange(categoryFilter === s.category ? null : s.category);
-                scrollToSection(s.category);
-                onNavigate?.();
-              }} icon={<CategoryIcon category={s.category} size={20} />}
-                trailing={report.findings.filter((f) => categoryOf(f.masvs) === s.category && (filter === "all" || f.severity === filter)).length}>
+              <Item key={s.category} onClick={jump(s.category)} icon={<CategoryIcon category={s.category} size={20} />}
+                trailing={report.findings.filter((f) => categoryOf(f.masvs) === s.category).length}>
                 {CATEGORY_NAME[s.category] ?? s.category}
               </Item>
             ))}
