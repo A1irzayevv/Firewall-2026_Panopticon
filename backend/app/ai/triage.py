@@ -147,7 +147,9 @@ def make_client() -> MessagesClient | None:
     return anthropic.Anthropic(
         api_key=api_key,
         auth_token=auth_token,
-        base_url=os.getenv("ANTHROPIC_BASE_URL") or None,
+        # docker-compose always defines ANTHROPIC_BASE_URL, often as "". Passing None
+        # would make the SDK read that empty env var itself, so fall back explicitly.
+        base_url=os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com",
         timeout=REQUEST_TIMEOUT_S,
         max_retries=2,
     )

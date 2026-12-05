@@ -1,6 +1,6 @@
 # Panopticon: Mobile App Security Scanner
 
-**Scan → Fix → Protect.** Upload an Android APK and get a security report in about a minute.
+**Scan → Fix → Protect.** Upload an Android APK and get a graded security report in about a minute.
 Every finding is mapped to OWASP MASVS, explained in plain language by Claude, and comes with a
 Kotlin fix.
 
