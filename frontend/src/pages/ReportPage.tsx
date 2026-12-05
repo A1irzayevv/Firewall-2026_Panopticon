@@ -8,7 +8,7 @@ import { RadarChart } from "../components/RadarChart";
 import { ScoreRing } from "../components/ScoreRing";
 import { SegmentedControl } from "../components/SegmentedControl";
 
-type Filter = "all" | Severity;
+export type Filter = "all" | Severity;
 
 const VERDICT: Record<string, string> = {
   A: "Few issues found. Keep it that way with a scan on every build.",
@@ -50,19 +50,27 @@ function AiStatus({ result }: { result: ScanResult }) {
   );
 }
 
-export function ReportPage({ scanId, result }: { scanId: string; result: ScanResult }) {
-  const [filter, setFilter] = useState<Filter>("all");
+export function ReportPage({ scanId, result, filter, setFilter, categoryFilter, setCategoryFilter }: {
+  scanId: string; result: ScanResult; filter: Filter; setFilter: (filter: Filter) => void;
+  categoryFilter: string | null; setCategoryFilter: (category: string | null) => void;
+}) {
   const [expandAll, setExpandAll] = useState(false);
   const { app, findings } = result;
 
+  const scopedFindings = useMemo(() => findings.filter((f) =>
+    (filter === "all" || f.severity === filter) &&
+    (categoryFilter === null || categoryOf(f.masvs) === categoryFilter),
+  ), [findings, filter, categoryFilter]);
+
   const counts = useMemo(() => {
     const c: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
-    findings.forEach((f) => c[f.severity]++);
+    findings.filter((f) => categoryFilter === null || categoryOf(f.masvs) === categoryFilter)
+      .forEach((f) => c[f.severity]++);
     return c;
-  }, [findings]);
+  }, [findings, categoryFilter]);
 
   const groups = useMemo(() => {
-    const visible = filter === "all" ? findings : findings.filter((f) => f.severity === filter);
+    const visible = scopedFindings;
     const order = result.scores.map((s) => s.category);
     const map = new Map<string, typeof findings>();
     visible.forEach((f) => {
@@ -74,10 +82,10 @@ export function ReportPage({ scanId, result }: { scanId: string; result: ScanRes
       map.set(cat, [...items].sort((a, b) => Number(!!a.ai_false_positive) - Number(!!b.ai_false_positive))),
     );
     return [...map.entries()].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
-  }, [findings, filter, result.scores]);
+  }, [scopedFindings, result.scores]);
 
   const filterOptions = [
-    { value: "all" as Filter, label: `All ${findings.length}` },
+    { value: "all" as Filter, label: `All ${scopedFindings.length}` },
     ...SEVERITIES.filter((s) => counts[s] > 0).map((s) => ({
       value: s as Filter,
       label: `${SEVERITY_LABEL[s]} ${counts[s]}`,
@@ -125,6 +133,7 @@ export function ReportPage({ scanId, result }: { scanId: string; result: ScanRes
         <h2 className="sr-only">Filter by severity</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SegmentedControl label="Filter by severity" options={filterOptions} value={filter} onChange={setFilter} />
+          {categoryFilter && <button type="button" onClick={() => setCategoryFilter(null)} className="rounded-full bg-fill px-3 py-1.5 text-subhead text-secondary hover:text-label">Clear category</button>}
           <button type="button" onClick={() => setExpandAll((v) => !v)} aria-pressed={expandAll}
             className="rounded-full bg-fill px-4 py-1.5 text-subhead font-medium text-tint hover:bg-elevated">
             {expandAll ? "Collapse all" : "Expand all"}
