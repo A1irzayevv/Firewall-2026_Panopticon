@@ -9,7 +9,7 @@ RULES = {r.id: r for r in load_rules()}
 CASES: dict[str, tuple[str, str]] = {
     "SECRET_AWS_KEY": ('String k = "AKIAIOSFODNN7EXAMPLE";', 'String k = "AKIA_short";'),
     "SECRET_GOOGLE_API_KEY": (
-        '<string name="maps">AIza' + 'SyA1234567890abcdefghijklmnopqrstuv</string>',
+        '<string name="maps">AIza' + "SyA1234567890abcdefghijklmnopqrstuv</string>",
         '<string name="maps">AIza-too-short</string>',
     ),
     "SECRET_FIREBASE_URL": ('"https://my-app-123.firebaseio.com"', '"https://example.com"'),

@@ -20,6 +20,7 @@ from app.scoring.masvs import CATEGORIES, category_of
 router = APIRouter(prefix="/api")
 SAMPLES_DIR = Path(__file__).resolve().parents[3] / "samples"
 CHUNK = 1024 * 1024
+ZIP_MAGIC = b"PK\x03\x04"  # every APK is a ZIP archive
 
 
 def _db(request: Request) -> ScanDB:
@@ -49,6 +50,10 @@ async def upload_scan(request: Request, file: UploadFile, bg: BackgroundTasks) -
     with tempfile.NamedTemporaryFile(dir=settings.uploads_dir, delete=False) as tmp:
         tmp_path = Path(tmp.name)
         while chunk := await file.read(CHUNK):
+            if size == 0 and not chunk.startswith(ZIP_MAGIC):
+                tmp.close()
+                tmp_path.unlink(missing_ok=True)
+                raise HTTPException(400, "Not an APK file")
             size += len(chunk)
             if size > settings.max_upload_bytes:
                 tmp.close()

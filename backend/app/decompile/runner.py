@@ -2,6 +2,7 @@
 
 import logging
 import shutil
+import stat
 import subprocess
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -25,17 +26,34 @@ class DecompileOutput:
 
 
 def check_apk_safe(apk: Path) -> None:
-    """Reject non-zip files and zip entries with path traversal / absolute paths."""
+    """Reject non-zip files, zip bombs, symlinks and entries with path traversal / absolute paths.
+
+    Sizes come from the zip's central directory, so nothing is decompressed here.
+    """
     if not zipfile.is_zipfile(apk):
         raise UnsafeApkError("File is not a valid APK (zip) archive")
     with zipfile.ZipFile(apk) as zf:
-        names = zf.namelist()
-        if "AndroidManifest.xml" not in names:
+        infos = zf.infolist()
+        if len(infos) > settings.max_apk_entries:
+            raise UnsafeApkError(f"APK has too many files ({len(infos)})")
+        if "AndroidManifest.xml" not in {i.filename for i in infos}:
             raise UnsafeApkError("APK has no AndroidManifest.xml")
-        for name in names:
+        total = 0
+        for info in infos:
+            name = info.filename
             norm = name.replace("\\", "/")
             if norm.startswith("/") or ".." in norm.split("/") or ":" in norm.split("/")[0]:
                 raise UnsafeApkError(f"Unsafe zip entry: {name!r}")
+            if stat.S_ISLNK(info.external_attr >> 16):
+                raise UnsafeApkError(f"Symlink in APK: {name!r}")
+            total += info.file_size
+            if total > settings.max_unpacked_bytes:
+                raise UnsafeApkError("APK unpacks to more than the allowed size (zip bomb?)")
+            if (
+                info.file_size >= settings.ratio_check_min_bytes
+                and info.file_size > info.compress_size * settings.max_compression_ratio
+            ):
+                raise UnsafeApkError(f"Suspicious compression ratio in {name!r} (zip bomb?)")
 
 
 def _run(name: str, args: list[str], out_dir: Path) -> tuple[Path | None, str | None]:

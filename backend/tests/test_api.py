@@ -27,3 +27,21 @@ def test_recent_scans_empty(client: TestClient) -> None:
 
 def test_unknown_scan_404(client: TestClient) -> None:
     assert client.get("/api/scans/nope").status_code == 404
+
+
+def test_upload_rejects_non_apk(client: TestClient, tmp_path: Path) -> None:
+    r = client.post("/api/scans", files={"file": ("evil.apk", b"#!/bin/sh\necho hi\n")})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "Not an APK file"
+    assert list((tmp_path / "uploads").iterdir()) == []
+
+
+def test_upload_accepts_zip(client: TestClient, tmp_path: Path) -> None:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("AndroidManifest.xml", "<manifest/>")
+    r = client.post("/api/scans", files={"file": ("ok.apk", buf.getvalue())})
+    assert r.status_code == 200
