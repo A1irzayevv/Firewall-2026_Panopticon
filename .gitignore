@@ -11,4 +11,3 @@ __pycache__/
 .ruff_cache/
 .idea/
 *.egg-info/
-.DS_Store

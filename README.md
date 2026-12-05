@@ -17,7 +17,7 @@ apktool, jadx and Python are all inside the container.
 
 ```bash
 # 1. Get the code
-git clone https://github.com/A1irzayevv/Firewall-2026_Panopticon.git panopticon
+git clone <repo-url> panopticon
 cd panopticon
 
 # 2. Configure (optional: only needed for the AI explanations)
