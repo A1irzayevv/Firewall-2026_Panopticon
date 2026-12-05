@@ -1,0 +1,32 @@
+# HTTPS front door for Panopticon. The only service with published ports.
+# Caddy issues a certificate for localhost from its own local CA (see README to trust it).
+{
+	# Caddy runs in a container, so it can't add its CA to the host's trust store itself
+	skip_install_trust
+}
+
+localhost {
+	tls internal
+
+	# The upload limit (150 MB) is enforced by the backend; leave some room for multipart overhead
+	request_body {
+		max_size 160MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# Everything else (the React app, including Vite's hot-reload websocket)
+	handle {
+		reverse_proxy frontend:5173
+	}
+}

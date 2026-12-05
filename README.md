@@ -15,6 +15,15 @@ Kotlin fix.
 You need **Docker Desktop** (or Docker Engine with Compose v2) and **Git**. Nothing else: Java,
 apktool, jadx and Python are all inside the container.
 
+Before you start:
+- **Ports 80 and 443 must be free.** Caddy, the HTTPS entry point, listens on both. If another
+  program (a local web server, or another copy of Panopticon) already uses them, Caddy won't start.
+  See *Troubleshooting* below.
+- **Linux only:** create the `data/` folder yourself before the first start (step 4 below). The
+  backend runs as an unprivileged user (UID 1000). If Docker creates `data/` for you, it is owned
+  by root and the backend can't write scan results to it. Docker Desktop on macOS and Windows is
+  not affected.
+
 ```bash
 # 1. Get the code
 git clone https://github.com/A1irzayevv/Firewall-2026_Panopticon.git panopticon
@@ -28,11 +37,26 @@ cp .env.example .env
 ./scripts/fetch_samples.sh
 
 # 4. Build and start everything
+mkdir -p data              # Linux only: see "Before you start" above
 docker compose up --build
 ```
 
-Open **http://localhost:5173**, then either drop an APK on the page or click **Scan** next to a
+Open **https://localhost**, then either drop an APK on the page or click **Scan** next to a
 sample app.
+
+**Trust the local HTTPS certificate (once).** Caddy serves the app over HTTPS with a certificate
+from its own local CA, so the browser warns until you trust that CA. After the first start:
+
+```bash
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+# macOS:
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-root.crt
+# Debian/Ubuntu:
+sudo cp caddy-root.crt /usr/local/share/ca-certificates/caddy-root.crt && sudo update-ca-certificates
+```
+
+The CA is kept in the `caddy_data` Docker volume, so this survives restarts. Restart the browser
+afterwards. (Firefox uses its own store: import the file under Settings → Certificates.)
 
 - The first build takes a few minutes, because it downloads a JDK, apktool and jadx.
 - The first scan of an app takes 20–70 s, depending on its size. Scanning the same APK again is instant (cached).
@@ -41,8 +65,11 @@ sample app.
 
 | Service | URL | What it is |
 |---|---|---|
-| Web app | http://localhost:5173 | React UI (proxies `/api` to the backend) |
-| Backend API | http://localhost:8000 | FastAPI; interactive docs at http://localhost:8000/docs |
+| Web app | https://localhost | React UI, served through Caddy (HTTP on port 80 redirects to HTTPS) |
+| Backend API | https://localhost/api | FastAPI, routed by Caddy; not exposed on its own port |
+
+Only Caddy publishes ports (80 and 443). The backend and frontend are reachable only inside the
+Docker network, so all traffic from outside is encrypted.
 
 **Without an API key** everything still works except the AI review: the report shows rule-based
 findings only. Findings are never blocked on the AI.
@@ -106,9 +133,9 @@ Without apktool/jadx the backend starts, but scans fail. Without Pango, PDF expo
 | `GET` | `/api/health` | Health check |
 
 ```bash
-curl -F file=@app.apk http://localhost:8000/api/scans           # start a scan, note the "id"
-curl http://localhost:8000/api/scans/<id>                       # poll until "status": "done"
-curl -o report.pdf http://localhost:8000/api/scans/<id>/report.pdf
+curl -F file=@app.apk https://localhost/api/scans               # start a scan, note the "id"
+curl https://localhost/api/scans/<id>                           # poll until "status": "done"
+curl -o report.pdf https://localhost/api/scans/<id>/report.pdf
 ```
 
 ---
@@ -245,7 +272,9 @@ APKs are treated as untrusted input:
 
 | Problem | Fix |
 |---|---|
-| Port 5173 or 8000 already in use | Stop the other process, or change the `ports` in `docker-compose.yml` |
+| Port 80 or 443 already in use | Stop the other process (for example another copy of Panopticon: `docker compose down` in its folder), or change the `ports` of `caddy` in `docker-compose.yml` |
+| Linux: backend fails with `Permission denied` on `/srv/data` | `data/` is owned by root. Run `sudo chown -R 1000:1000 data`, then `docker compose up -d` |
+| Browser warns "connection is not private" | Trust Caddy's local CA (see *Trust the local HTTPS certificate* above) |
 | Sample buttons are missing | Run `./scripts/fetch_samples.sh`, then reload the page |
 | "AI unavailable" in the report | Check `ANTHROPIC_API_KEY` in `.env`, then `docker compose up -d` to restart. The rest of the report still works |
 | PDF export says "not available" | Only happens outside Docker: install Pango (see [Running without Docker](#running-without-docker-for-development)) |
