@@ -167,10 +167,19 @@ def build_user_message(app: AppInfo, batch: list[Finding]) -> str:
 MessagesClient = Any
 
 
+def env_value(name: str) -> str | None:
+    """An environment variable without surrounding whitespace, or None if empty.
+
+    `docker run --env-file` keeps spaces around values (Docker Compose trims them), and a key
+    with a stray space is rejected by the API.
+    """
+    return (os.getenv(name) or "").strip() or None
+
+
 def make_client() -> MessagesClient | None:
     """Build a client from env, or None when no credentials are configured."""
-    api_key = os.getenv("ANTHROPIC_API_KEY") or None
-    auth_token = os.getenv("ANTHROPIC_AUTH_TOKEN") or None
+    api_key = env_value("ANTHROPIC_API_KEY")
+    auth_token = env_value("ANTHROPIC_AUTH_TOKEN")
     if not api_key and not auth_token:
         return None
     import anthropic  # imported lazily so the scanner runs without the package
@@ -180,7 +189,7 @@ def make_client() -> MessagesClient | None:
         auth_token=auth_token,
         # docker-compose always defines ANTHROPIC_BASE_URL, often as "". Passing None
         # would make the SDK read that empty env var itself, so fall back explicitly.
-        base_url=os.getenv("ANTHROPIC_BASE_URL") or "https://api.anthropic.com",
+        base_url=env_value("ANTHROPIC_BASE_URL") or "https://api.anthropic.com",
         timeout=REQUEST_TIMEOUT_S,
         max_retries=2,
     )
@@ -262,7 +271,7 @@ def enrich_findings(
     if client is None:
         return "disabled"
 
-    model = os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
+    model = env_value("ANTHROPIC_MODEL") or DEFAULT_MODEL
     batches = [findings[i : i + BATCH_SIZE] for i in range(0, len(findings), BATCH_SIZE)]
 
     def run(batch: list[Finding]) -> list[AIFindingReview] | None:

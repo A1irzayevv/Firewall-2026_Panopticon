@@ -1,12 +1,11 @@
 """End-to-end scan: decompile -> analyze -> dedupe -> score."""
 
 import logging
-import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 
-from app.ai.triage import AIStatus, enrich_findings
+from app.ai.triage import AIStatus, enrich_findings, env_value
 from app.analyzers import get_analyzers
 from app.analyzers.base import ScanContext
 from app.analyzers.manifest import extract_app_info, parse_manifest
@@ -83,7 +82,7 @@ def analyze(
 
 
 def ai_configured() -> bool:
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+    return bool(env_value("ANTHROPIC_API_KEY") or env_value("ANTHROPIC_AUTH_TOKEN"))
 
 
 def run_ai_review(result: ScanResult) -> AIStatus:

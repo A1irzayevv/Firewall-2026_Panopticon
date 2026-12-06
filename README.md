@@ -301,6 +301,62 @@ Change the APK path to where your build puts it. Docker-in-Docker runs a privile
 the CI runner; use it only on runners meant for that. Building the scanner image takes a few minutes
 the first time; CI systems with a Docker layer cache reuse it afterwards.
 
+#### Checking the CI command yourself (for reviewers)
+
+You can run exactly what a CI machine runs, on your own computer, without GitHub or GitLab. Run
+these from the project folder. Each command is **one line**: copy it whole. (If you split a
+command over several lines with `\`, a space pasted after a `\` breaks it.)
+
+**1. Build the scanner and prepare the test folders** (needs the samples from
+`./scripts/fetch_samples.sh`):
+
+```bash
+docker build -t panopticon -f backend/Dockerfile .
+```
+```bash
+mkdir -p ci-test/in ci-test/out && cp samples/DIVA.apk ci-test/in/app-release.apk && echo "hello" > ci-test/in/not-an-apk.apk
+```
+
+**2. Run the scan the way CI does,** then look at the exit code:
+
+```bash
+docker run --rm --user 4242:4242 -v "$PWD/ci-test/in:/in:ro" -v "$PWD/ci-test/out:/out" panopticon python -m app.cli scan /in/app-release.apk --no-ai --json /out/panopticon.json --html /out/panopticon.html; echo "exit code: $?"
+```
+
+Expected: a summary ending in **FAILED the policy** (DIVA has 8 high findings) and
+**exit code: 1**, which would fail a CI build. `--user 4242:4242` imitates a CI machine's user,
+and `:ro` makes the APK folder read-only. Open the report with `open ci-test/out/panopticon.html`
+(macOS) or `xdg-open ci-test/out/panopticon.html` (Linux).
+
+**3. Check every outcome.** Repeat the command from step 2, changing only what follows
+`scan`:
+
+| Replace `/in/app-release.apk --no-ai ...` with | What it checks | Expected exit code |
+|---|---|---|
+| `/in/app-release.apk --no-ai --fail-on critical` | DIVA has no critical findings | **0** (pass) |
+| `/in/app-release.apk --no-ai --fail-on none` | Never fail on findings | **0** (pass) |
+| `/in/app-release.apk --no-ai --fail-on none --min-grade C` | DIVA's grade is D, below C | **1** (fail) |
+| `/in/app-release.apk --no-ai --fail-on none --min-grade D` | D is good enough | **0** (pass) |
+| `/in/nope.apk --no-ai` | The file doesn't exist | **2** (could not scan) |
+| `/in/not-an-apk.apk --no-ai` | A text file named `.apk` | **2** (refused) |
+
+To check that a scan the decompilers can't read never passes, make jadx unavailable:
+
+```bash
+docker run --rm -e JADX_BIN=/nonexistent/jadx -v "$PWD/ci-test/in:/in:ro" panopticon python -m app.cli scan /in/app-release.apk --no-ai; echo "exit code: $?"
+```
+
+Expected: *"Could not scan app-release.apk: jadx could not decompile any code"* and
+**exit code: 2**, not a pass.
+
+**4. Optional: with the AI review.** Remove `--no-ai` and pass the API key from your `.env`:
+
+```bash
+docker run --rm --env-file .env --user 4242:4242 -v "$PWD/ci-test/in:/in:ro" -v "$PWD/ci-test/out:/out" panopticon python -m app.cli scan /in/app-release.apk --html /out/panopticon.html; echo "exit code: $?"
+```
+
+**5. Clean up:** `rm -rf ci-test`
+
 ---
 
 ## 3. How it works
