@@ -200,6 +200,107 @@ curl -b jar -o report.pdf https://localhost/api/scans/<id>/report.pdf
 
 (If you haven't trusted the certificate yet, add `--cacert caddy-root.crt`.)
 
+### CI integration (scan every build)
+
+Panopticon can run inside a build pipeline: it scans the APK the pipeline just built and fails the
+build if the app is not secure enough. This needs no server, no account and no network access
+(except for the optional AI review). The APK never leaves the build machine.
+
+```bash
+docker build -t panopticon -f backend/Dockerfile .      # once, from this repository
+mkdir -p panopticon-out
+docker run --rm -v "$PWD/build:/in:ro" -v "$PWD/panopticon-out:/out" panopticon \
+  python -m app.cli scan /in/app-release.apk \
+    --fail-on high --json /out/panopticon.json --html /out/panopticon.html
+```
+
+The APK's folder is mounted read-only (`:ro`) and the reports go to a separate folder, so the
+scanner can't change anything else in your project.
+
+It prints a summary (grade, finding counts, the worst findings) and exits with:
+
+| Exit code | Meaning | What the build does |
+|---|---|---|
+| `0` | Scanned, and the app passed the policy | Continues |
+| `1` | Scanned, and the app failed the policy | Fails |
+| `2` | Could not scan (file missing, unsafe APK, decompilers couldn't read the app) or a report couldn't be written | Fails |
+
+A scan that couldn't read the app always gives `2`, never a pass: an unreadable app has no
+findings, and would otherwise look perfectly secure.
+
+| Option | Meaning |
+|---|---|
+| `--fail-on critical\|high\|medium\|low\|none` | Fail if any finding has this severity or worse. Default: `high`. `none` never fails on findings |
+| `--min-grade A\|B\|C\|D\|F` | Also fail if the grade is worse than this one |
+| `--json FILE` | The full result as JSON (same format as the API) |
+| `--html FILE` / `--pdf FILE` | The report, to keep as a build artifact |
+| `--no-ai` | Skip the AI review even if `ANTHROPIC_API_KEY` is set |
+
+Findings that the AI review marks as false positives with high confidence don't count, as in the
+score. To enable the AI review, store `ANTHROPIC_API_KEY` as a secret in your CI system and pass
+it to the container (`-e ANTHROPIC_API_KEY`). Without it the scan works the same, rule-based only.
+
+**GitHub Actions.** Add to your app's workflow, after the step that builds the APK:
+
+```yaml
+      - name: Build the Panopticon scanner
+        run: docker build -t panopticon -f backend/Dockerfile https://github.com/A1irzayevv/Firewall-2026_Panopticon.git#main
+
+      - name: Scan the APK
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # optional
+        run: |
+          mkdir -p panopticon-out
+          docker run --rm --user "$(id -u):$(id -g)" -e ANTHROPIC_API_KEY \
+            -v "$PWD/app/build/outputs/apk/release:/in:ro" -v "$PWD/panopticon-out:/out" \
+            panopticon python -m app.cli scan /in/app-release.apk \
+            --fail-on high --json /out/panopticon.json --html /out/panopticon.html
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panopticon-report
+          path: panopticon-out/
+```
+
+`--user "$(id -u):$(id -g)"` lets the container write the reports into `panopticon-out`, which
+belongs to the CI user. The scanner works under any user id.
+
+**Pin the scanner version.** `#main` builds whatever is on the main branch at that moment. For
+repeatable, trusted builds, use a release tag or commit instead, for example
+`...Firewall-2026_Panopticon.git#<commit-sha>`.
+
+**GitLab CI.** GitLab usually runs Docker in a separate container (Docker-in-Docker), so the
+project folder can't be mounted. Copy the APK in and the reports out instead (this also works on
+any other CI system):
+
+```yaml
+panopticon:
+  stage: test
+  image: docker:27
+  services: [docker:27-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - docker build -t panopticon -f backend/Dockerfile https://github.com/A1irzayevv/Firewall-2026_Panopticon.git#main
+    - >
+      docker create --name scan -e ANTHROPIC_API_KEY panopticon sh -c
+      'mkdir -p /tmp/out && python -m app.cli scan /tmp/app.apk --fail-on high
+      --json /tmp/out/panopticon.json --html /tmp/out/panopticon.html'
+    - docker cp app/build/outputs/apk/release/app-release.apk scan:/tmp/app.apk
+    - docker start -a scan || code=$?
+    - docker cp scan:/tmp/out/. .
+    - exit ${code:-0}
+  artifacts:
+    when: always
+    paths: [panopticon.json, panopticon.html]
+```
+
+Change the APK path to where your build puts it. Docker-in-Docker runs a privileged container on
+the CI runner; use it only on runners meant for that. Building the scanner image takes a few minutes
+the first time; CI systems with a Docker layer cache reuse it afterwards.
+
 ---
 
 ## 3. How it works
@@ -286,14 +387,16 @@ treat this as a regression check rather than a real-world accuracy number.
 ```
 backend/
   app/
-    api/          FastAPI routes (scans, samples, reports)
-    decompile/    apktool + jadx runner, zip-slip checks
+    api/          FastAPI routes (login, scans, samples, reports)
+    decompile/    apktool + jadx runner, APK safety checks (zip slip, zip bombs)
     analyzers/    manifest, entropy, resilience analyzers; ScanContext
     rules/        YAML rules + loader (add a regex check without Python)
     scoring/      MASVS scoring (deterministic, unit-tested)
     ai/           Claude review: batching, masking, validation
     report/       Jinja2 HTML template + WeasyPrint PDF
     pipeline.py   decompile → analyze → score → AI
+    cli.py        command-line scan for CI pipelines (no server needed)
+    users.py      manage user accounts from the command line
   benchmark/      detection benchmark (expected.yaml + runner)
   tests/
 frontend/src/

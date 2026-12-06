@@ -1,6 +1,7 @@
 """apktool + jadx wrappers. Never raise on tool failure: return partial output + warnings."""
 
 import logging
+import os
 import shutil
 import stat
 import subprocess
@@ -16,6 +17,10 @@ log = logging.getLogger(__name__)
 
 class UnsafeApkError(Exception):
     pass
+
+
+class DecompileError(Exception):
+    """The decompilers produced too little to scan; reporting a grade would be misleading."""
 
 
 @dataclass
@@ -59,9 +64,21 @@ def check_apk_safe(apk: Path) -> None:
 def _run(name: str, args: list[str], out_dir: Path) -> tuple[Path | None, str | None]:
     if shutil.which(args[0]) is None:
         return None, f"{name} not installed; skipped"
+    # Java ignores $HOME and takes the home folder from the user database. Under a user id with no
+    # entry there (common in CI: docker run --user), it falls back to "?" and apktool and jadx
+    # can't create their config folders. Each scan gets its own writable home instead; scans
+    # then also share no cached state.
+    home = out_dir.parent / "java-home"
+    home.mkdir(parents=True, exist_ok=True)
+    java_opts = f"{os.environ.get('JAVA_TOOL_OPTIONS', '')} -Duser.home={home}".strip()
     try:
         proc = subprocess.run(
-            args, capture_output=True, text=True, timeout=settings.tool_timeout_s, check=False
+            args,
+            capture_output=True,
+            text=True,
+            timeout=settings.tool_timeout_s,
+            check=False,
+            env={**os.environ, "JAVA_TOOL_OPTIONS": java_opts},
         )
     except subprocess.TimeoutExpired:
         log.warning("%s timed out", name)
@@ -76,6 +93,19 @@ def _run(name: str, args: list[str], out_dir: Path) -> tuple[Path | None, str | 
             return out_dir, f"{name} reported errors; using partial output"
         return None, f"{name} failed (exit {proc.returncode})"
     return out_dir, None
+
+
+def require_usable_output(out: DecompileOutput) -> None:
+    """Raise DecompileError unless both tools produced something to analyze.
+
+    An empty output folder counts as a failure: without the manifest or any code, every check
+    would pass and the app would look perfectly secure.
+    """
+    reason = "; ".join(out.warnings) or "no output"
+    if out.apktool_dir is None or not (out.apktool_dir / "AndroidManifest.xml").is_file():
+        raise DecompileError(f"apktool could not decode the app ({reason})")
+    if out.jadx_dir is None or next(out.jadx_dir.rglob("*.java"), None) is None:
+        raise DecompileError(f"jadx could not decompile any code ({reason})")
 
 
 def decompile(apk: Path, work: Path) -> DecompileOutput:

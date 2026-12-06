@@ -1,4 +1,4 @@
-"""End-to-end scan: decompile -> analyze -> dedupe -> score. Never raises."""
+"""End-to-end scan: decompile -> analyze -> dedupe -> score."""
 
 import logging
 import os
@@ -13,7 +13,13 @@ from app.analyzers.manifest import extract_app_info, parse_manifest
 from app.core.config import settings
 from app.core.version import scanner_version
 from app.db import ScanDB
-from app.decompile.runner import UnsafeApkError, check_apk_safe, decompile
+from app.decompile.runner import (
+    DecompileError,
+    UnsafeApkError,
+    check_apk_safe,
+    decompile,
+    require_usable_output,
+)
 from app.models import Finding, ScanResult
 from app.scoring.masvs import compute_scores, dedupe_and_sort
 
@@ -49,6 +55,7 @@ def analyze(
     check_apk_safe(apk)
     on_step("decompiling")
     out = decompile(apk, work)
+    require_usable_output(out)  # never grade an app the tools couldn't read
     on_step("analyzing")
     ctx = ScanContext(apk_path=apk, apktool_dir=out.apktool_dir, jadx_dir=out.jadx_dir)
     ctx.manifest = parse_manifest(ctx)
@@ -111,6 +118,9 @@ def run_scan(db: ScanDB, scan_id: str, apk: Path, sha256: str, file_name: str) -
         log.info("Scan %s done: %d findings, grade %s", scan_id, len(result.findings), result.grade)
     except UnsafeApkError as e:
         db.update(scan_id, status="failed", step="done", error=str(e))
+    except DecompileError as e:
+        log.warning("Scan %s could not be completed: %s", scan_id, e)
+        db.update(scan_id, status="failed", step="done", error=f"Could not scan this app: {e}")
     except Exception as e:
         log.exception("Scan %s failed", scan_id)
         db.update(scan_id, status="failed", step="done", error=f"Internal error: {e}")

@@ -79,3 +79,38 @@ def test_rejects_too_many_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     p = make_zip(tmp_path / "a.apk", ["AndroidManifest.xml"] + [f"res/{i}.xml" for i in range(20)])
     with pytest.raises(UnsafeApkError, match="too many files"):
         check_apk_safe(p)
+
+
+def _out(tmp_path: Path, manifest: bool = True, java: bool = True, **kw: object) -> object:
+    from app.decompile.runner import DecompileOutput
+
+    apktool, jadx = tmp_path / "apktool", tmp_path / "jadx"
+    apktool.mkdir()
+    (jadx / "sources" / "a").mkdir(parents=True)
+    if manifest:
+        (apktool / "AndroidManifest.xml").write_text("<manifest/>")
+    if java:
+        (jadx / "sources" / "a" / "B.java").write_text("class B {}")
+    return DecompileOutput(**{"apktool_dir": apktool, "jadx_dir": jadx, **kw})  # type: ignore[arg-type]
+
+
+def test_usable_output_passes(tmp_path: Path) -> None:
+    from app.decompile.runner import require_usable_output
+
+    require_usable_output(_out(tmp_path))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "tool"),
+    [
+        ({"apktool_dir": None}, "apktool"),
+        ({"manifest": False}, "apktool"),  # empty folder left by a crash: the real CI failure
+        ({"jadx_dir": None}, "jadx"),
+        ({"java": False}, "jadx"),
+    ],
+)
+def test_unusable_output_fails_closed(tmp_path: Path, kwargs: dict[str, object], tool: str) -> None:
+    from app.decompile.runner import DecompileError, require_usable_output
+
+    with pytest.raises(DecompileError, match=tool):
+        require_usable_output(_out(tmp_path, **kwargs))  # type: ignore[arg-type]
