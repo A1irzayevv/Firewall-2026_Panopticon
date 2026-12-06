@@ -1,18 +1,17 @@
+import io
+import zipfile
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import BOB, login
 
-@pytest.fixture()
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from app.core.config import settings
 
-    monkeypatch.setattr(settings, "data_dir", tmp_path)
-    from app.main import app
-
-    with TestClient(app) as c:
-        yield c  # type: ignore[misc]
+def _apk_bytes() -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("AndroidManifest.xml", "<manifest/>")
+    return buf.getvalue()
 
 
 def test_checks_cover_every_category(client: TestClient) -> None:
@@ -36,12 +35,24 @@ def test_upload_rejects_non_apk(client: TestClient, tmp_path: Path) -> None:
     assert list((tmp_path / "uploads").iterdir()) == []
 
 
-def test_upload_accepts_zip(client: TestClient, tmp_path: Path) -> None:
-    import io
-    import zipfile
-
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("AndroidManifest.xml", "<manifest/>")
-    r = client.post("/api/scans", files={"file": ("ok.apk", buf.getvalue())})
+def test_upload_accepts_zip(client: TestClient) -> None:
+    r = client.post("/api/scans", files={"file": ("ok.apk", _apk_bytes())})
     assert r.status_code == 200
+
+
+def test_same_apk_from_another_user_is_not_served_from_their_cache(client: TestClient) -> None:
+    """The scan cache is per user: bob uploading alice's APK must not get alice's scan."""
+    from app.core.version import scanner_version
+    from tests.test_report import make_result
+
+    alice_scan = client.post("/api/scans", files={"file": ("a.apk", _apk_bytes())}).json()["id"]
+    db = client.app.state.db  # type: ignore[attr-defined]
+    result = make_result().model_copy(update={"scanner_version": scanner_version()})
+    db.update(alice_scan, status="done", step="done", result=result)
+    again = client.post("/api/scans", files={"file": ("a.apk", _apk_bytes())}).json()
+    assert again["id"] == alice_scan and again["cached"] is True  # alice reuses her own
+
+    login(client, BOB)
+    bob = client.post("/api/scans", files={"file": ("a.apk", _apk_bytes())}).json()
+    assert bob["id"] != alice_scan and not bob.get("cached")
+    assert client.get(f"/api/scans/{alice_scan}").status_code == 404

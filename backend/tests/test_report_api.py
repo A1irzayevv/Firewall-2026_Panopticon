@@ -1,27 +1,15 @@
 """Report download endpoints."""
 
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import ALICE
 from tests.test_report import make_result
-
-
-@pytest.fixture()
-def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "data_dir", tmp_path)
-    from app.main import app
-
-    with TestClient(app) as c:
-        yield c  # type: ignore[misc]
 
 
 def _seed(client: TestClient, done: bool = True) -> str:
     db = client.app.state.db  # type: ignore[attr-defined]
-    scan_id: str = db.create("ab" * 32)
+    scan_id: str = db.create("ab" * 32, owner=ALICE)
     if done:
         db.update(scan_id, status="done", step="done", result=make_result())
     return scan_id

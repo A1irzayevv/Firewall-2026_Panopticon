@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api/client";
+import { api, UNAUTHORIZED_EVENT } from "./api/client";
 import type { ScanResult, ScanSummary } from "./api/types";
 import { CloseIcon, LogoMark, MenuIcon } from "./components/Icons";
 import { Sidebar } from "./components/Sidebar";
 import { ExportPage } from "./pages/ExportPage";
 import { HistoryPage } from "./pages/HistoryPage";
+import { LoginPage } from "./pages/LoginPage";
 import { ScanPage } from "./pages/ScanPage";
 import { UploadPage } from "./pages/UploadPage";
 
@@ -22,7 +23,28 @@ function useHashRoute(): string {
   return hash;
 }
 
+/** Checks the session first; shows the login screen until the user signs in. */
 export default function App() {
+  // undefined while checking, null when signed out, else the username
+  const [user, setUser] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    api.me().then((me) => setUser(me.user)).catch(() => setUser(null));
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
+
+  const logout = useCallback(() => {
+    api.logout().catch(() => undefined).finally(() => setUser(null));
+  }, []);
+
+  if (user === undefined) return null;
+  if (user === null) return <LoginPage onLogin={setUser} />;
+  return <AppShell user={user} onLogout={logout} />;
+}
+
+function AppShell({ user, onLogout }: { user: string; onLogout: () => void }) {
   const hash = useHashRoute();
   const scanId = hash.match(/^#\/scan\/([\w-]+)$/)?.[1] ?? null;
   const exportMatch = hash.match(/^#\/export(?:\/([\w-]+))?$/);
@@ -61,7 +83,7 @@ export default function App() {
 
   const sidebar = (
     <Sidebar route={route} activeScanId={scanId} exportScanId={exportMatch?.[1] ?? lastScanId} report={report} recent={recent} online={online}
-      onNavigate={() => setMenuOpen(false)} />
+      onNavigate={() => setMenuOpen(false)} user={user} onLogout={onLogout} />
   );
 
   return (

@@ -20,6 +20,16 @@ class Settings(BaseModel):
     apktool_bin: str = os.getenv("APKTOOL_BIN", "apktool")
     jadx_bin: str = os.getenv("JADX_BIN", "jadx")
     anthropic_model: str | None = os.getenv("ANTHROPIC_MODEL")
+    # Admin account, created on startup if missing (its password is reset to this value).
+    # Other users are added with `python -m app.users add <name>`.
+    admin_user: str = os.getenv("PANOPTICON_ADMIN_USER", "").strip()
+    admin_password: str = os.getenv("PANOPTICON_ADMIN_PASSWORD", "")
+    # Preferred over admin_password: a scrypt hash from `python -m app.users hash`, so .env
+    # never holds the password itself
+    admin_password_hash: str = os.getenv("PANOPTICON_ADMIN_PASSWORD_HASH", "").strip()
+    session_days: int = int(os.getenv("PANOPTICON_SESSION_DAYS", "1"))
+    # Session cookie is HTTPS-only unless explicitly turned off for plain-HTTP development
+    cookie_secure: bool = os.getenv("PANOPTICON_COOKIE_SECURE", "true").lower() != "false"
 
     @property
     def uploads_dir(self) -> Path:
