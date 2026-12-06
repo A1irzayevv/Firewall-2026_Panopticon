@@ -478,8 +478,8 @@ Changing rules automatically invalidates cached results, so you don't need to cl
 
 ## 6. Security of the scanner
 
-How the score and grade are calculated, and how the project meets each security requirement
-(with code references), is in [SCORING_AND_COMPLIANCE.md](SCORING_AND_COMPLIANCE.md).
+How the project meets each security requirement (with code references) is in
+[THREAT_MODEL.md](THREAT_MODEL.md).
 
 APKs are treated as untrusted input:
 - Nothing from an APK is ever executed; it is only decompiled and read.
