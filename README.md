@@ -19,37 +19,44 @@ Before you start:
 - **Ports 80 and 443 must be free.** Caddy, the HTTPS entry point, listens on both. If another
   program (a local web server, or another copy of Panopticon) already uses them, Caddy won't start.
   See *Troubleshooting* below.
-- **Linux only:** create the `data/` folder yourself before the first start (step 4 below). The
-  backend runs as an unprivileged user (UID 1000). If Docker creates `data/` for you, it is owned
-  by root and the backend can't write scan results to it. Docker Desktop on macOS and Windows is
-  not affected.
+- **Linux only:** create the `data/` folder yourself before running any `docker compose` command
+  (step 2 below). The backend runs as an unprivileged user (UID 1000). If Docker creates `data/`
+  for you, it is owned by root and the backend can't write scan results or accounts to it. Docker
+  Desktop on macOS and Windows is not affected.
+
+A new PC starts with **no accounts and no scans**: `.env` (your settings and admin password) and
+`data/` (accounts and scans) are not in git. Do this once per PC:
 
 ```bash
 # 1. Get the code
 git clone https://github.com/A1irzayevv/Firewall-2026_Panopticon.git panopticon
 cd panopticon
 
-# 2. Configure: create .env and choose the admin password (this is your login)
+# 2. Create your settings file
 cp .env.example .env
-docker compose run --rm backend python -m app.users hash
-#    asks for a password (at least 10 characters) and prints a line like
-#    PANOPTICON_ADMIN_PASSWORD_HASH='scrypt$16384$8$1$...'
-#    put that whole line in .env, single quotes included
-#    optional, for the AI explanations:  ANTHROPIC_API_KEY=sk-ant-...
+mkdir -p data              # Linux only: see "Before you start" above
 
-# 3. Download the sample vulnerable apps (InsecureBankv2, DIVA, OVAA, AndroGoat, InjuredAndroid)
+# 3. Choose the admin password (this is your login)
+docker compose run --rm backend python -m app.users hash
+#    The first run builds the backend image, which takes a few minutes. Then it asks for a
+#    password twice (at least 10 characters) and prints a line like:
+#      PANOPTICON_ADMIN_PASSWORD_HASH='scrypt$16384$8$1$...'
+#    In .env, replace the empty PANOPTICON_ADMIN_PASSWORD_HASH= line with that whole line,
+#    single quotes included. PANOPTICON_ADMIN_USER=admin is already set.
+#    Optional, for the AI explanations, also set in .env:  ANTHROPIC_API_KEY=sk-ant-...
+
+# 4. Download the sample vulnerable apps (InsecureBankv2, DIVA, OVAA, AndroGoat, InjuredAndroid)
 ./scripts/fetch_samples.sh
 
-# 4. Build and start everything
-mkdir -p data              # Linux only: see "Before you start" above
-docker compose up --build
+# 5. Build and start everything (the backend creates the admin account from .env on startup)
+docker compose up --build -d
 ```
 
-Open **https://localhost**, sign in as `admin` with that password, then either drop an APK on the
-page or click **Scan** next to a sample app.
+Then trust the HTTPS certificate (step 6, below) and open **https://localhost**.
 
-**Trust the local HTTPS certificate (once).** Caddy serves the app over HTTPS with a certificate
-from its own local CA, so the browser warns until you trust that CA. After the first start:
+**6. Trust the local HTTPS certificate (once per PC).** Caddy serves the app over HTTPS with a
+certificate from its own local CA, so the browser warns until you trust that CA. After the first
+start:
 
 ```bash
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
@@ -60,12 +67,15 @@ sudo cp caddy-root.crt /usr/local/share/ca-certificates/caddy-root.crt && sudo u
 ```
 
 The CA is kept in the `caddy_data` Docker volume, so this survives restarts. Restart the browser
-afterwards. (Firefox uses its own store: import the file under Settings → Certificates.)
+afterwards. (Firefox uses its own store: import the file under Settings → Certificates.) Each PC
+creates its own CA, so do this on every PC.
 
 - The first build takes a few minutes, because it downloads a JDK, apktool and jadx.
 - The first scan of an app takes 20–70 s, depending on its size. Scanning the same APK again is instant (cached).
-- To stop: `Ctrl+C`, or `docker compose down` if you started it with `-d`.
-- Scan results are kept in `./data/`. Delete that folder to start fresh.
+- To stop: `docker compose down`. To start again: `docker compose up -d`. After changing code:
+  `docker compose up --build -d`. To follow the backend's log: `docker compose logs -f backend`.
+- Scan results and accounts are kept in `./data/`. Delete that folder to start fresh (this also
+  deletes every account except the admin, which is recreated from `.env`).
 
 | Service | URL | What it is |
 |---|---|---|
@@ -75,8 +85,25 @@ afterwards. (Firefox uses its own store: import the file under Settings → Cert
 Only Caddy publishes ports (80 and 443). The backend and frontend are reachable only inside the
 Docker network, so all traffic from outside is encrypted.
 
-**Users.** The admin account comes from `.env`. The admin adds everyone else; each user sees only
-their own scans:
+### Signing in
+
+1. Open **https://localhost**. You see the **Sign in** page.
+2. Sign in as `admin` with the password you chose in step 3. The sidebar shows
+   "Signed in as admin" and a **Log out** button.
+3. A sign-in lasts **1 day** (change it with `PANOPTICON_SESSION_DAYS` in `.env`). After that, or
+   after **Log out**, the sign-in page comes back.
+4. Each user sees only their own scans.
+
+A session also ends early when that user's password changes or the user is removed. Five wrong
+passwords within 15 minutes pause sign-in for that user (see *Troubleshooting*).
+
+**Admin password.** `.env` holds only a hash of the admin password, not the password itself. To
+change it (or if you forgot it), run `docker compose run --rm backend python -m app.users hash`
+again, replace the `PANOPTICON_ADMIN_PASSWORD_HASH` line in `.env`, and run `docker compose up -d`.
+Each PC has its own admin password: choose it in step 3 on every PC. Don't copy the hash
+between PCs or commit it to git; anyone who has it can try to guess the password offline.
+
+**Other users.** There is no sign-up page; the admin creates accounts:
 
 ```bash
 docker compose exec backend python -m app.users add alice      # asks for alice's password
@@ -85,9 +112,8 @@ docker compose exec backend python -m app.users passwd alice   # new password; s
 docker compose exec backend python -m app.users remove alice
 ```
 
-`.env` holds only a hash of the admin password, not the password itself. To change the
-password, run `docker compose run --rm backend python -m app.users hash` again, replace the
-`PANOPTICON_ADMIN_PASSWORD_HASH` line in `.env`, and run `docker compose up -d`. Sign-ins last 1 day (`PANOPTICON_SESSION_DAYS`).
+Alice then signs in on the same page and sees only her own scans. Accounts live in `data/` on each
+PC; they are not copied between PCs.
 
 **Without an API key** everything still works except the AI review: the report shows rule-based
 findings only. Findings are never blocked on the AI.
@@ -323,7 +349,7 @@ Access and transport:
 | Port 80 or 443 already in use | Stop the other process (for example another copy of Panopticon: `docker compose down` in its folder), or change the `ports` of `caddy` in `docker-compose.yml` |
 | Linux: backend fails with `Permission denied` on `/srv/data` | `data/` is owned by root. Run `sudo chown -R 1000:1000 data`, then `docker compose up -d` |
 | Browser warns "connection is not private" | Trust Caddy's local CA (see *Trust the local HTTPS certificate* above) |
-| Sign-in says "No accounts exist yet" | Set `PANOPTICON_ADMIN_USER` and `PANOPTICON_ADMIN_PASSWORD_HASH` in `.env`, then `docker compose up -d` |
+| Sign-in says "No accounts exist yet" | The admin wasn't created: the hash line in `.env` is empty (step 3 skipped) or is missing its single quotes. `docker compose logs backend` says which. Fix `.env`, then `docker compose up -d` |
 | Admin password doesn't work | Check `docker compose logs backend` for an error about the admin. "not a valid password hash" usually means the single quotes around the hash are missing. Fix `.env`, then `docker compose up -d` |
 | Forgot the admin password | Make a new hash with `docker compose run --rm backend python -m app.users hash`, replace the line in `.env`, then `docker compose up -d` |
 | "Too many failed attempts" | Wait 15 minutes, or restart the backend: `docker compose restart backend` |
