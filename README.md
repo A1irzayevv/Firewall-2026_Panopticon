@@ -29,9 +29,13 @@ Before you start:
 git clone https://github.com/A1irzayevv/Firewall-2026_Panopticon.git panopticon
 cd panopticon
 
-# 2. Configure (optional: only needed for the AI explanations)
+# 2. Configure: create .env and choose the admin password (this is your login)
 cp .env.example .env
-#    then put your key in .env:  ANTHROPIC_API_KEY=sk-ant-...
+docker compose run --rm backend python -m app.users hash
+#    asks for a password (at least 10 characters) and prints a line like
+#    PANOPTICON_ADMIN_PASSWORD_HASH='scrypt$16384$8$1$...'
+#    put that whole line in .env, single quotes included
+#    optional, for the AI explanations:  ANTHROPIC_API_KEY=sk-ant-...
 
 # 3. Download the sample vulnerable apps (InsecureBankv2, DIVA, OVAA, AndroGoat, InjuredAndroid)
 ./scripts/fetch_samples.sh
@@ -41,8 +45,8 @@ mkdir -p data              # Linux only: see "Before you start" above
 docker compose up --build
 ```
 
-Open **https://localhost**, then either drop an APK on the page or click **Scan** next to a
-sample app.
+Open **https://localhost**, sign in as `admin` with that password, then either drop an APK on the
+page or click **Scan** next to a sample app.
 
 **Trust the local HTTPS certificate (once).** Caddy serves the app over HTTPS with a certificate
 from its own local CA, so the browser warns until you trust that CA. After the first start:
@@ -66,10 +70,24 @@ afterwards. (Firefox uses its own store: import the file under Settings → Cert
 | Service | URL | What it is |
 |---|---|---|
 | Web app | https://localhost | React UI, served through Caddy (HTTP on port 80 redirects to HTTPS) |
-| Backend API | https://localhost/api | FastAPI, routed by Caddy; not exposed on its own port |
+| Backend API | https://localhost/api | FastAPI, routed by Caddy; not exposed on its own port; needs a login |
 
 Only Caddy publishes ports (80 and 443). The backend and frontend are reachable only inside the
 Docker network, so all traffic from outside is encrypted.
+
+**Users.** The admin account comes from `.env`. The admin adds everyone else; each user sees only
+their own scans:
+
+```bash
+docker compose exec backend python -m app.users add alice      # asks for alice's password
+docker compose exec backend python -m app.users list
+docker compose exec backend python -m app.users passwd alice   # new password; signs alice out
+docker compose exec backend python -m app.users remove alice
+```
+
+`.env` holds only a hash of the admin password, not the password itself. To change the
+password, run `docker compose run --rm backend python -m app.users hash` again, replace the
+`PANOPTICON_ADMIN_PASSWORD_HASH` line in `.env`, and run `docker compose up -d`. Sign-ins last 1 day (`PANOPTICON_SESSION_DAYS`).
 
 **Without an API key** everything still works except the AI review: the report shows rule-based
 findings only. Findings are never blocked on the AI.
@@ -78,6 +96,11 @@ findings only. Findings are never blocked on the AI.
 
 | Variable | Required | Purpose |
 |---|---|---|
+| `PANOPTICON_ADMIN_USER` | **Yes** | The admin's username (default in `.env.example`: `admin`) |
+| `PANOPTICON_ADMIN_PASSWORD_HASH` | **Yes**, or the next one | Hash of the admin password, from `python -m app.users hash`. Keep it in single quotes |
+| `PANOPTICON_ADMIN_PASSWORD` | No | The plain password instead of the hash, for quick local tests. Set only one of the two |
+| `PANOPTICON_SESSION_DAYS` | No | How long a sign-in lasts, in days (default 1) |
+| `PANOPTICON_COOKIE_SECURE` | No | Set to `false` only when running without Docker over plain HTTP (see below) |
 | `ANTHROPIC_API_KEY` | No | Enables the Claude review (explanations, false-positive triage, Kotlin fixes) |
 | `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_BASE_URL` | No | Use a compatible gateway instead of the official API |
 | `ANTHROPIC_MODEL` | No | Model to use (default `claude-opus-5-5`) |
@@ -94,7 +117,9 @@ Use this when you want hot reload. You need:
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-uvicorn app.main:app --reload
+export PANOPTICON_ADMIN_USER=admin PANOPTICON_ADMIN_PASSWORD='choose-a-password'
+export PANOPTICON_COOKIE_SECURE=false   # plain HTTP here, so the login cookie can't be Secure
+uvicorn --host 127.0.0.1 app.main:app --reload
 
 # Frontend: http://localhost:5173 (in a second terminal)
 cd frontend
@@ -102,7 +127,8 @@ npm install
 npm run dev
 ```
 
-Without apktool/jadx the backend starts, but scans fail. Without Pango, PDF export returns a clear
+This mode is plain HTTP and meant for local development only; use Docker (HTTPS) for anything
+else. Without apktool/jadx the backend starts, but scans fail. Without Pango, PDF export returns a clear
 "not available" error; HTML and JSON export still work.
 
 ---
@@ -130,13 +156,23 @@ Without apktool/jadx the backend starts, but scans fail. Without Pango, PDF expo
 | `GET` | `/api/samples` | Bundled sample APKs |
 | `POST` | `/api/samples/{name}/scan` | Scan a sample |
 | `GET` | `/api/checks` | Number of checks per MASVS category |
-| `GET` | `/api/health` | Health check |
+| `GET` | `/api/health` | Health check (no login needed) |
+| `POST` | `/api/login` | `{"username": "...", "password": "..."}`; sets the session cookie (HttpOnly, Secure, SameSite=Strict) |
+| `POST` | `/api/logout` | Ends the session |
+| `GET` | `/api/me` | 200 when logged in, 401 otherwise |
+
+Every route except `/api/health` and `/api/login` needs the session cookie from signing in. A scan
+that belongs to another user returns 404.
 
 ```bash
-curl -F file=@app.apk https://localhost/api/scans               # start a scan, note the "id"
-curl https://localhost/api/scans/<id>                           # poll until "status": "done"
-curl -o report.pdf https://localhost/api/scans/<id>/report.pdf
+curl -c jar -H 'Content-Type: application/json' \
+     -d '{"username":"admin","password":"..."}' https://localhost/api/login   # sign in once
+curl -b jar -F file=@app.apk https://localhost/api/scans       # start a scan, note the "id"
+curl -b jar https://localhost/api/scans/<id>                   # poll until "status": "done"
+curl -b jar -o report.pdf https://localhost/api/scans/<id>/report.pdf
 ```
+
+(If you haven't trusted the certificate yet, add `--cacert caddy-root.crt`.)
 
 ---
 
@@ -266,6 +302,18 @@ APKs are treated as untrusted input:
 - Secrets are masked (`AIza****ld7A`) in the UI, reports, logs and AI prompts. Only short
   snippets around a finding are sent to the AI, never whole files.
 
+Access and transport:
+- Every API route except the health check and login needs a signed-in user. With no accounts,
+  sign-in is refused (nothing runs open). There is no public sign-up; the admin creates accounts.
+- Passwords are hashed with scrypt (salted). Wrong usernames and wrong passwords get the same
+  answer in the same time, and 5 failures in 15 minutes (per user and address) pause sign-in.
+- The session cookie is a random id (HttpOnly, Secure, SameSite=Strict, 1 day); the database
+  stores only its hash. Logging out, or changing a password, ends sessions on the server.
+- Scans are stored per user and checked on the server: another user's scan returns 404, and the
+  scan cache only reuses your own earlier scans.
+- All traffic goes through Caddy over HTTPS (HSTS, `X-Frame-Options: DENY`, `nosniff`). The
+  backend and frontend have no published ports.
+
 ---
 
 ## 7. Troubleshooting
@@ -275,6 +323,11 @@ APKs are treated as untrusted input:
 | Port 80 or 443 already in use | Stop the other process (for example another copy of Panopticon: `docker compose down` in its folder), or change the `ports` of `caddy` in `docker-compose.yml` |
 | Linux: backend fails with `Permission denied` on `/srv/data` | `data/` is owned by root. Run `sudo chown -R 1000:1000 data`, then `docker compose up -d` |
 | Browser warns "connection is not private" | Trust Caddy's local CA (see *Trust the local HTTPS certificate* above) |
+| Sign-in says "No accounts exist yet" | Set `PANOPTICON_ADMIN_USER` and `PANOPTICON_ADMIN_PASSWORD_HASH` in `.env`, then `docker compose up -d` |
+| Admin password doesn't work | Check `docker compose logs backend` for an error about the admin. "not a valid password hash" usually means the single quotes around the hash are missing. Fix `.env`, then `docker compose up -d` |
+| Forgot the admin password | Make a new hash with `docker compose run --rm backend python -m app.users hash`, replace the line in `.env`, then `docker compose up -d` |
+| "Too many failed attempts" | Wait 15 minutes, or restart the backend: `docker compose restart backend` |
+| Old scans disappeared after adding sign-in | Scans from before accounts existed have no owner, so nobody sees them. Delete `data/` to start fresh |
 | Sample buttons are missing | Run `./scripts/fetch_samples.sh`, then reload the page |
 | "AI unavailable" in the report | Check `ANTHROPIC_API_KEY` in `.env`, then `docker compose up -d` to restart. The rest of the report still works |
 | PDF export says "not available" | Only happens outside Docker: install Pango (see [Running without Docker](#running-without-docker-for-development)) |

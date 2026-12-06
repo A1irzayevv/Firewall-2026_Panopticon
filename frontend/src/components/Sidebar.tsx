@@ -13,6 +13,8 @@ export interface SidebarProps {
   recent: ScanSummary[];
   online: boolean | null;
   onNavigate?: () => void;
+  user?: string;
+  onLogout?: () => void;
 }
 
 export const scrollToSection = (id: string) =>
@@ -47,7 +49,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-export function Sidebar({ route, activeScanId, exportScanId, report, recent, online, onNavigate }: SidebarProps) {
+export function Sidebar({ route, activeScanId, exportScanId, report, recent, online, onNavigate, user, onLogout }: SidebarProps) {
   const categories = report
     ? report.scores.filter((s) => report.findings.some((f) => categoryOf(f.masvs) === s.category))
     : [];
@@ -107,6 +109,14 @@ export function Sidebar({ route, activeScanId, exportScanId, report, recent, onl
         <span className={`h-2 w-2 rounded-full ${online === null ? "bg-sev-info" : online ? "bg-good" : "bg-sev-critical"}`} aria-hidden />
         {online === null ? "Connecting to scanner" : online ? "Scanner online" : "Scanner offline"}
       </div>
+      {onLogout && (
+        <div className="mt-2 flex items-center gap-2 px-3 text-footnote text-secondary">
+          <span className="min-w-0 flex-1 truncate">Signed in as <span className="text-label">{user}</span></span>
+          <button type="button" onClick={onLogout} className="rounded-md px-2 py-1 text-footnote text-tint hover:bg-white/[0.07]">
+            Log out
+          </button>
+        </div>
+      )}
     </nav>
   );
 }
