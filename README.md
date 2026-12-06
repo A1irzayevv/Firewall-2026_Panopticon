@@ -469,3 +469,37 @@ Access and transport:
 
 ---
 
+## 8. Tools used
+
+### Declaration of AI use
+
+- **Claude Code, Claude Opus 5.5 (Anthropic)** was used to help write and edit project, and documentation, including
+  this declaration.
+- **Claude through the Anthropic API** provides the application's optional AI review: explaining
+  detected findings, identifying likely false positives and suggesting Kotlin fixes. The model is
+  configurable through `ANTHROPIC_MODEL` (default: `claude-opus-5-5`). Only short, secret-masked
+  snippets around findings are sent for review, not entire APKs or source files.
+- Decompilation, rule-based detection and the scoring formula are **deterministic, not AI-generated
+  decisions**. AI false-positive assessments can affect which findings count toward the final score.
+  Without AI credentials, the scanner still produces rule-based reports. AI explanations and fixes
+  should be checked against the source code before being relied on or applied.
+
+### Other tools and technologies
+
+| Tool / technology | Use in the project |
+|---|---|
+| apktool and jadx | Decode APK resources and manifests, and decompile Android bytecode into Java source |
+| Python, FastAPI, Uvicorn and Pydantic | Backend API, request handling and data validation |
+| PyYAML | Load the security detection rules |
+| Jinja2 and WeasyPrint | Generate HTML and PDF security reports |
+| React, TypeScript, Vite and Tailwind CSS | Build and style the web interface |
+| Recharts | Render the MASVS radar chart |
+| Docker and Docker Compose | Package and run the application services |
+| Caddy | Serve as the HTTPS entry point and reverse proxy |
+| pytest, HTTPX, Ruff and mypy | Backend testing, linting, formatting and type checking |
+| ESLint and the TypeScript compiler | Frontend linting and type checking |
+| Git | Source version control |
+
+Security checks and report categories are based on **OWASP MASVS**. Benchmark fixtures use the
+intentionally vulnerable apps **InsecureBankv2, DIVA, OVAA, AndroGoat and InjuredAndroid**; these
+are third-party test targets, not applications developed as part of this project.
